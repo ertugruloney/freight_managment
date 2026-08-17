@@ -377,6 +377,31 @@ const Dashboard = () => {
         }
     };
 
+    const handleDeleteRecord = async (row) => {
+        const confirmed = window.confirm(
+            `${row.destinasyon} / ${row.ulke} / ${row.donem} genel kaydını ve tüm tedarikçi tekliflerini silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`
+        );
+        if (!confirmed) return;
+
+        setSaveLoading(true);
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        try {
+            const response = await api.delete('/navlun/delete-record', { data: { id: row.id } });
+            if (response.data.success) {
+                setSuccessMsg('Genel kayıt ve bağlı teklifler başarıyla silindi.');
+                await fetchData({ silent: true });
+            } else {
+                setErrorMsg(response.data.message || 'Genel kayıt silinemedi.');
+            }
+        } catch (error) {
+            console.error('Genel kayıt silme hatası', error);
+            setErrorMsg(error.response?.data?.message || 'Genel kayıt silinirken bir hata oluştu.');
+        } finally {
+            setSaveLoading(false);
+        }
+    };
+
     // Supplier styling colors
     const supplierColors = [
         { bg: 'rgba(16, 185, 129, 0.08)', border: 'rgba(16, 185, 129, 0.2)' },  // PSG - Green tint
@@ -753,6 +778,7 @@ const Dashboard = () => {
                                         })}
                                         
 	                                        <th style={{ ...editableTableHeaderStyle, minWidth: '200px' }}>Özel Not</th>
+                                            {user?.is_admin && <th style={{ ...editableTableHeaderStyle, minWidth: '100px' }}>Genel Kayıt</th>}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -896,6 +922,21 @@ const Dashboard = () => {
                                                     placeholder="..."
                                                 />
                                             </td>
+                                            {user?.is_admin && (
+                                                <td style={{ textAlign: 'center' }}>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-danger"
+                                                        onClick={() => handleDeleteRecord(row)}
+                                                        disabled={saveLoading}
+                                                        title="Genel kaydı ve tüm teklifleri sil"
+                                                        aria-label="Genel kaydı ve tüm teklifleri sil"
+                                                        style={{ padding: '0.45rem' }}
+                                                    >
+                                                        <Trash2 size={16} />
+                                                    </button>
+                                                </td>
+                                            )}
                                         </tr>
                                     ))}
                                 </tbody>

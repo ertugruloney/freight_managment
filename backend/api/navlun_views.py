@@ -323,6 +323,51 @@ def delete_navlun_teklif(request):
         return api_response(False, str(exc), status=500)
 
 
+@csrf_exempt
+def delete_navlun_kayit(request):
+    """Delete a dashboard aggregate record together with all of its offers."""
+    if request.method != 'DELETE':
+        return method_not_allowed()
+
+    body = parse_json_body(request)
+    try:
+        user = request_user(request)
+        if not user['is_admin']:
+            return api_response(False, 'Genel kayıt silme yetkisi sadece yöneticilerdedir.', status=403)
+
+        record_id = body.get('id')
+        if not record_id:
+            return api_response(False, 'Geçersiz kayıt bilgisi', status=400)
+
+        instance = NavlunFiyatlari.objects.filter(id=record_id).first()
+        if not instance:
+            return api_response(False, 'Silinecek kayıt bulunamadı', status=404)
+
+        old_row = row_to_dict(instance)
+        teklifler = NavlunTeklif.objects.filter(
+            destination_id=instance.destination_id,
+            donem=instance.donem,
+        )
+        old_offers = rows_to_dicts(teklifler)
+
+        with transaction.atomic():
+            teklifler.delete()
+            instance.delete()
+            log_change(
+                request,
+                'delete',
+                'navlun_fiyatlari',
+                record_id,
+                {'kayit': old_row, 'teklifler': old_offers},
+                None,
+                'Dashboard genel navlun kaydı ve bağlı teklifler silindi',
+            )
+
+        return api_response(True, 'Genel kayıt ve bağlı teklifler başarıyla silindi')
+    except Exception as exc:
+        return api_response(False, str(exc), status=500)
+
+
 def teklif_field_from_dashboard_column(db_col, suppliers):
     for supplier in suppliers:
         kod = supplier.tedarikci_kodu
@@ -469,66 +514,38 @@ def add_new_navlun(request):
 
     body = parse_json_body(request)
     try:
-        kod, user, _all_suppliers = resolve_supplier_code(request, body)
+        kod, _user, _all_suppliers = resolve_supplier_code(request, body)
         if not kod:
             return api_response(False, 'Geçersiz tedarikçi', status=403)
 
         f20, f40 = apply_interest_for_supplier(kod, body.get('donem'), body.get('para_birimi') or '', body.get('fiyat_20dc'), body.get('fiyat_40hc'))
 
         with transaction.atomic():
-            destination_id = body.get('destination_id')
-            period_name = (body.get('donem') or '').strip()
-            if destination_id is not None:
-                existing = NavlunFiyatlari.objects.filter(
-                    destination_id=destination_id,
-                    donem=period_name,
-                ).first()
-            else:
-                existing = NavlunFiyatlari.objects.filter(
-                    destination_id__isnull=True,
-                    destinasyon__iexact=(body.get('destinasyon') or '').strip(),
-                    ulke__iexact=(body.get('ulke') or '').strip(),
-                    donem=period_name,
-                ).first()
-
-            if existing:
-                old_row = row_to_dict(existing)
-                update_supplier_columns(existing, kod, body, f20, f40, blank_only=not user['is_admin'])
-                if blank(existing.ozel_not):
-                    existing.ozel_not = body.get('ozel_not') or None
-                    existing.save(update_fields=['ozel_not'])
-                existing.refresh_from_db()
-                log_change(
-                    request,
-                    'update',
-                    'navlun_fiyatlari',
-                    existing.id,
-                    old_row,
-                    row_to_dict(existing),
-                    'Tekil navlun kaydı güncellendi',
-                )
-                message = 'Kayıt başarıyla güncellendi!'
-            else:
-                values = {
-                    'destination_id': destination_id,
-                    'destinasyon': (body.get('destinasyon') or '').strip(),
-                    'ulke': (body.get('ulke') or '').strip(),
-                    'donem': (body.get('donem') or '').strip(),
-                    'ozel_not': body.get('ozel_not') or None,
-                }
-                instance = NavlunFiyatlari.objects.create(**values)
-                update_supplier_columns(instance, kod, body, f20, f40, blank_only=False)
-                instance.refresh_from_db()
-                log_change(
-                    request,
-                    'create',
-                    'navlun_fiyatlari',
-                    instance.id,
-                    None,
-                    row_to_dict(instance),
-                    'Tekil navlun kaydı eklendi',
-                )
-                message = 'Yeni kayıt başarıyla eklendi!'
+            values = {
+                # A single-entry submission is independent from the automatic
+                # destination rows. Its own negative key keeps its supplier
+                # offer separate when the destination and period are repeated.
+                'destination_id': None,
+                'destinasyon': (body.get('destinasyon') or '').strip(),
+                'ulke': (body.get('ulke') or '').strip(),
+                'donem': (body.get('donem') or '').strip(),
+                'ozel_not': body.get('ozel_not') or None,
+            }
+            instance = NavlunFiyatlari.objects.create(**values)
+            instance.destination_id = -instance.id
+            instance.save(update_fields=['destination_id'])
+            update_supplier_columns(instance, kod, body, f20, f40, blank_only=False)
+            instance.refresh_from_db()
+            log_change(
+                request,
+                'create',
+                'navlun_fiyatlari',
+                instance.id,
+                None,
+                row_to_dict(instance),
+                'Tekil navlun kaydı eklendi',
+            )
+            message = 'Yeni kayıt başarıyla eklendi!'
 
         return api_response(True, message)
     except Exception as exc:

@@ -17,6 +17,8 @@ urlpatterns = [
     path('navlun/bulk_save/', navlun_views.bulk_save_navlun),
     path('navlun/delete', navlun_views.delete_navlun_teklif),
     path('navlun/delete/', navlun_views.delete_navlun_teklif),
+    path('navlun/delete-record', navlun_views.delete_navlun_kayit),
+    path('navlun/delete-record/', navlun_views.delete_navlun_kayit),
 
     path('management/donem/bulk/faiz', management_views.update_periods_bulk),
     path('management/donem/bulk/faiz/', management_views.update_periods_bulk),

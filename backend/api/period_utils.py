@@ -312,8 +312,20 @@ def ensure_period_rows(donem):
         destinasyon = destination['destinasyon']
         ulke = destination['ulke']
         aggregate = NavlunFiyatlari.objects.filter(destination_id=destination_id, donem=donem).first()
+        if not aggregate:
+            # Some legacy destination definitions share the same name but have
+            # different IDs. A record already entered for that destination and
+            # period must be reused rather than creating a visible duplicate.
+            aggregate = NavlunFiyatlari.objects.filter(
+                destination_id__gte=0,
+                destinasyon__iexact=destinasyon,
+                ulke__iexact=ulke,
+                donem=donem,
+            ).order_by('id').first()
         if aggregate:
-            pass
+            if aggregate.destination_id is None:
+                aggregate.destination_id = destination_id
+                aggregate.save(update_fields=['destination_id'])
         else:
             values = {
                 'destination_id': destination_id,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api/axios';
 import { AuthContext } from '../context/AuthContext';
@@ -58,6 +58,7 @@ const Add = () => {
     // UI state
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+    const singleSubmissionInProgress = useRef(false);
     const [msg, setMsg] = useState({ type: '', text: '' });
     const [tabMode, setTabMode] = useState('grid'); // 'grid' or 'single'
 
@@ -289,11 +290,13 @@ const Add = () => {
 
     const handleSaveSingle = async (e) => {
         e.preventDefault();
+        if (submitting || singleSubmissionInProgress.current) return;
         if (!singleDest || !singleCountry || !selectedPeriod || !selectedSupplier) {
             showMsg('danger', 'Zorunlu alanları (Destinasyon, Ülke, Dönem) doldurunuz.');
             return;
         }
 
+        singleSubmissionInProgress.current = true;
         setSubmitting(true);
         try {
             const payload = {
@@ -335,6 +338,7 @@ const Add = () => {
             console.error("Single save error", error);
             showMsg('danger', 'Veri kaydedilirken hata oluştu.');
         } finally {
+            singleSubmissionInProgress.current = false;
             setSubmitting(false);
         }
     };
